@@ -11,6 +11,23 @@ import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -307,7 +324,18 @@ private fun OverPlayerRoot(
     BackHandler(enabled = drawer) { drawer = false }
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(palette.bg, palette.surface, palette.bg)))) {
         Column(Modifier.fillMaxSize()) {
-            when (screen) {
+            AnimatedContent(
+                targetState = screen,
+                label = "screen_transition",
+                transitionSpec = {
+                    (fadeIn(animationSpec = tween(210, easing = FastOutSlowInEasing)) +
+                        slideInHorizontally(animationSpec = tween(260, easing = FastOutSlowInEasing)) { it / 14 }) togetherWith
+                    (fadeOut(animationSpec = tween(150)) +
+                        slideOutHorizontally(animationSpec = tween(210, easing = FastOutSlowInEasing)) { -it / 18 })
+                },
+                contentKey = { it }
+            ) { visibleScreen ->
+            when (visibleScreen) {
                 Screen.LIBRARY -> LibraryScreen(tracks, libraryTab, { libraryTab = it }, query, { query = it }, palette,
                     favorites, playCounts, recentIds, { id -> toggleFavorite(id) },
                     { index, source -> playTrack(index, source) }, { navigate(Screen.SEARCH) }, { drawer = true }, refreshTracks, audioPermission, requestAudio)
@@ -336,13 +364,26 @@ private fun OverPlayerRoot(
                 Screen.FOLDERS -> SimpleCollectionScreen("Folders", tracks.map { it.folderPath.ifBlank { "Unknown folder" } }.distinct().sorted(), palette, { navigate(Screen.LIBRARY) })
                 Screen.PLAYLISTS -> PlaylistManagerScreen(tracks, palette, { source, index -> playTrack(index, source) }, { navigate(Screen.LIBRARY) })
             }
+            }
         }
-        if (screen != Screen.NOW_PLAYING) {
+        AnimatedVisibility(
+            visible = screen != Screen.NOW_PLAYING,
+            enter = fadeIn(tween(180)) + slideInVertically(tween(220, easing = FastOutSlowInEasing)) { it / 2 },
+            exit = fadeOut(tween(120)) + slideOutVertically(tween(180, easing = FastOutSlowInEasing)) { it / 3 },
+            modifier = Modifier.align(Alignment.BottomCenter)
+        ) {
             MiniPlayer(trackTitle, trackArtist, activeTrack?.albumArtUri, playingNow, position, duration, palette,
                 { navigate(Screen.NOW_PLAYING) }, { if (playingNow) controller?.pause() else controller?.play() },
-                Modifier.align(Alignment.BottomCenter))
+                Modifier)
         }
-        if (drawer) NavigationDrawer(palette, onClose = { drawer = false }, onNavigate = ::navigate)
+        /* mini-player visibility is animated above */
+        AnimatedVisibility(
+            visible = drawer,
+            enter = fadeIn(tween(180)) + slideInHorizontally(tween(240, easing = FastOutSlowInEasing)) { -it / 3 },
+            exit = fadeOut(tween(140)) + slideOutHorizontally(tween(200, easing = FastOutSlowInEasing)) { -it / 3 }
+        ) {
+            NavigationDrawer(palette, onClose = { drawer = false }, onNavigate = ::navigate)
+        }
     }
 }
 
@@ -390,8 +431,10 @@ private fun LibraryScreen(
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             tabs.forEach { tab ->
                 val active = selected == tab
-                Box(Modifier.width(if (active) 116.dp else 92.dp).padding(horizontal = 3.dp)
-                    .heightIn(min = if (active) 48.dp else 42.dp).clip(RoundedCornerShape(11.dp))
+                val tabWidth by animateDpAsState(if (active) 116.dp else 92.dp, tween(240, easing = FastOutSlowInEasing), label = "library_tab_width")
+                val tabHeight by animateDpAsState(if (active) 48.dp else 42.dp, tween(240, easing = FastOutSlowInEasing), label = "library_tab_height")
+                Box(Modifier.width(tabWidth).padding(horizontal = 3.dp)
+                    .heightIn(min = tabHeight).clip(RoundedCornerShape(11.dp))
                     .background(if (active) Brush.horizontalGradient(listOf(p.accent.copy(.42f), p.second.copy(.30f))) else Brush.linearGradient(listOf(p.surface,p.surface)))
                     .border(if (active) 1.dp else .5.dp, if (active) p.accent else p.card, RoundedCornerShape(11.dp))
                     .clickable { onSelected(tab) }.padding(horizontal = 6.dp, vertical = 7.dp),
@@ -437,7 +480,8 @@ private fun LibraryScreen(
 
 @Composable
 private fun TrackRow(track: AudioTrack, p: ThemePack, favorite: Boolean, onFavorite: () -> Unit, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 18.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().animateContentSize(tween(180, easing = FastOutSlowInEasing))
+        .clickable(onClick = onClick).padding(horizontal = 18.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(52.dp).clip(RoundedCornerShape(13.dp)).background(Brush.linearGradient(listOf(p.accent.copy(.5f),p.second.copy(.35f)))), contentAlignment = Alignment.Center) {
             if (track.albumArtUri != null) AsyncImage(model=track.albumArtUri, contentDescription="Album art", modifier=Modifier.fillMaxSize())
             else Icon(Icons.Default.MusicNote, null, tint = p.text, modifier = Modifier.size(25.dp))
@@ -458,6 +502,11 @@ private fun NowPlayingScreen(
     onBack: () -> Unit, onPlay: () -> Unit, onNext: () -> Unit, onPrevious: () -> Unit, onSeek: (Long) -> Unit,
     onLyrics: () -> Unit, onQueue: () -> Unit, onEq: () -> Unit, favorite: Boolean, onFavorite: () -> Unit
 ) {
+    val artPulse by rememberInfiniteTransition(label = "now_playing_art_pulse").animateFloat(
+        initialValue = 1f, targetValue = 1.012f,
+        animationSpec = infiniteRepeatable(tween(1800, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "art_pulse"
+    )
     Column(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(p.bg,p.surface,p.bg))).pointerInput(Unit) {
         var dragDistance = 0f
         detectVerticalDragGestures(onVerticalDrag = { _, amount -> dragDistance += amount }, onDragEnd = { if (dragDistance > 90f) onBack(); dragDistance = 0f }, onDragCancel = { dragDistance = 0f })
@@ -470,7 +519,12 @@ private fun NowPlayingScreen(
             IconButton(onClick = onQueue) { Icon(Icons.Default.QueueMusic, "Playing queue", tint = p.text) }
         }
         Spacer(Modifier.height(18.dp))
-        Box(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 12.dp).clip(RoundedCornerShape(30.dp))
+        Box(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 12.dp)
+            .graphicsLayer {
+                val pulse = if (playing) artPulse else 1f
+                scaleX = pulse; scaleY = pulse
+            }
+            .clip(RoundedCornerShape(30.dp))
             .background(Brush.linearGradient(listOf(p.accent.copy(.42f),p.second.copy(.35f),p.card))), contentAlignment = Alignment.Center) {
             if (artUri != null) AsyncImage(model=artUri, contentDescription="Album art", modifier=Modifier.fillMaxSize())
             else Icon(Icons.Default.Album, null, tint = p.text.copy(.9f), modifier = Modifier.size(130.dp))
@@ -506,7 +560,12 @@ private fun NowPlayingScreen(
 @Composable
 private fun MiniPlayer(title: String, artist: String, artUri: android.net.Uri?, playing: Boolean, position: Long, duration: Long, p: ThemePack,
                        onOpen: () -> Unit, onPlay: () -> Unit, modifier: Modifier = Modifier) {
-    Column(modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp).clip(RoundedCornerShape(18.dp))
+    val progress by animateFloatAsState(
+        targetValue = if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f,
+        animationSpec = tween(420, easing = FastOutSlowInEasing), label = "mini_player_progress"
+    )
+    Column(modifier.fillMaxWidth().animateContentSize(tween(220, easing = FastOutSlowInEasing))
+        .padding(horizontal = 12.dp, vertical = 8.dp).clip(RoundedCornerShape(18.dp))
         .background(p.surface.copy(.98f)).border(1.dp,p.card,RoundedCornerShape(18.dp))) {
         Row(Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(42.dp).clip(RoundedCornerShape(10.dp)).background(Brush.linearGradient(listOf(p.accent,p.second))), contentAlignment = Alignment.Center) {
@@ -519,7 +578,7 @@ private fun MiniPlayer(title: String, artist: String, artUri: android.net.Uri?, 
             }
             IconButton(onClick = onPlay) { Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, "Play pause", tint = p.text) }
         }
-        LinearProgressIndicator(progress = { if (duration > 0) (position.toFloat()/duration).coerceIn(0f,1f) else 0f },
+        LinearProgressIndicator(progress = { progress },
             modifier = Modifier.fillMaxWidth().height(2.dp), color = p.accent, trackColor = p.card)
     }
 }
