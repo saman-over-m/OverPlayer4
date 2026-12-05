@@ -852,7 +852,7 @@ private fun SimpleCollectionScreen(title:String, entries:List<String>, p:ThemePa
     Column(Modifier.fillMaxSize().padding(bottom=84.dp)) {
         ScreenHeader(title,p,onBack=onBack)
         entries.forEach { entry -> Row(Modifier.fillMaxWidth().padding(horizontal=20.dp,vertical=14.dp),verticalAlignment=Alignment.CenterVertically) {
-            Icon(Icons.Default.Folder,color=p.accent,contentDescription=null)
+            Icon(Icons.Default.Folder,tint=p.accent,contentDescription=null)
             Text(entry,color=p.text,modifier=Modifier.padding(start=12.dp))
         } }
     }
